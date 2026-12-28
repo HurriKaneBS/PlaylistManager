@@ -8,6 +8,7 @@
 #include "GlobalNamespace/LevelCollectionViewController.hpp"
 #include "GlobalNamespace/LevelFilteringNavigationController.hpp"
 #include "GlobalNamespace/LevelSelectionNavigationController.hpp"
+#include "UnityEngine/SceneManagement/SceneManager.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "customtypes/allsongs.hpp"
@@ -49,7 +50,8 @@ namespace Manager {
 
     GlobalNamespace::BeatmapLevel* addingLevel = nullptr;
 
-    GlobalNamespace::LevelSelectionNavigationController* selectionController;
+    UnityW<GlobalNamespace::LevelSelectionNavigationController> selectionController = nullptr;
+    int selectionControllerScene = -1;
 
     static void RefreshInfo() {
         if (MainMenu::InstanceCreated())
@@ -62,9 +64,29 @@ namespace Manager {
     }
 
     GlobalNamespace::LevelSelectionNavigationController* GetSelectionNavigationController() {
-        if (!selectionController)
+        int scene = UnityEngine::SceneManagement::SceneManager::GetActiveScene().m_Handle;
+        if (scene != selectionControllerScene || !selectionController.isAlive()) {
+            selectionControllerScene = scene;
             selectionController = UnityEngine::Object::FindObjectOfType<GlobalNamespace::LevelSelectionNavigationController*>(true);
-        return selectionController;
+        }
+        if (!selectionController.isAlive())
+            return nullptr;
+        return selectionController.unsafePtr();
+    }
+
+    static void UpdatePackIdFromShortcut() {
+        packIdFromShortcut.clear();
+        auto nav = GetSelectionNavigationController();
+        if (!nav) {
+            logger.warn("Cannot save selected pack: level selection navigation controller not found");
+            return;
+        }
+        auto pack = nav->selectedBeatmapLevelPack;
+        if (!pack) {
+            logger.warn("Cannot save selected pack: no beatmap level pack is selected");
+            return;
+        }
+        packIdFromShortcut = (std::string) pack->packID;
     }
 
     void PresentMenu() {
@@ -94,32 +116,45 @@ namespace Manager {
         batchHadDownloads = false;
         batchSynced = false;
         selectionController = nullptr;
+        selectionControllerScene = -1;
         Shortcuts::Invalidate();
     }
 
     void PresentAddShortcut(GlobalNamespace::BeatmapLevel* level) {
-        if (auto nav = GetSelectionNavigationController())
-            packIdFromShortcut = (std::string) nav->selectedBeatmapLevelPack->packID;
-        MainMenu::GetInstance()->presentDestination = 0;
+        UpdatePackIdFromShortcut();
+        auto menu = MainMenu::GetInstance();
+        if (!menu) {
+            logger.warn("Cannot present add shortcut: main menu is not available");
+            return;
+        }
+        menu->presentDestination = 0;
         addingLevel = level;
         PresentMenu();
     }
 
     void PresentCreateShortcut() {
-        if (auto nav = GetSelectionNavigationController())
-            packIdFromShortcut = (std::string) nav->selectedBeatmapLevelPack->packID;
+        UpdatePackIdFromShortcut();
+        auto menu = MainMenu::GetInstance();
+        if (!menu) {
+            logger.warn("Cannot present create shortcut: main menu is not available");
+            return;
+        }
         ResetAddition();
-        MainMenu::GetInstance()->presentDestination = 1;
+        menu->presentDestination = 1;
         PresentMenu();
     }
 
     void PresentEditShortcut(PlaylistCore::Playlist* playlist) {
         if (!playlist)
             return;
-        if (auto nav = GetSelectionNavigationController())
-            packIdFromShortcut = (std::string) nav->selectedBeatmapLevelPack->packID;
+        UpdatePackIdFromShortcut();
+        auto menu = MainMenu::GetInstance();
+        if (!menu) {
+            logger.warn("Cannot present edit shortcut: main menu is not available");
+            return;
+        }
         selectedPlaylist = playlist;
-        MainMenu::GetInstance()->presentDestination = 2;
+        menu->presentDestination = 2;
         PresentMenu();
     }
 
